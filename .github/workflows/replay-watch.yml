@@ -65,6 +65,7 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: build from source (Mathlib from its published cache)
+        id: build
         working-directory: project/formal
         run: |
           echo "commit $(git -C .. rev-parse HEAD)  arch $(uname -m)  cores $(nproc)" | tee -a $GITHUB_STEP_SUMMARY
@@ -91,12 +92,48 @@ jobs:
             awk -F'\t' '$2!="replayed"{print "- " $1 ": " $2}' $GITHUB_WORKSPACE/records/results.tsv; } >> $GITHUB_STEP_SUMMARY
           exit $s
 
+      # The dependency layer (suggested by Pavlo, WG 22 Dec): the VCVio modules this build of lean-sphincs actually uses,
+      # at the exact revision its formal/lake-manifest.json pins, replayed with the same tool. Only modules that were built
+      # are listed, so nothing is compiled here and nothing unbuilt is passed. Its own records and verdict.
+      - name: kernel replay of the dependency layer (VCVio, as lean-sphincs uses it)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: project/formal
+        run: |
+          pin=$(python3 -c "import json; print([p['rev'] for p in json.load(open('lake-manifest.json'))['packages'] if p['name']=='VCVio'][0])")
+          have=$(git -C .lake/packages/VCVio rev-parse HEAD)
+          echo "VCVio pinned $pin, checked out $have" | tee -a $GITHUB_STEP_SUMMARY
+          [ "$pin" = "$have" ] || { echo "VCVio checkout is not the manifest's revision" | tee -a $GITHUB_STEP_SUMMARY; exit 2; }
+          lib=.lake/packages/VCVio/.lake/build/lib/lean
+          ( cd "$lib" && find . -name '*.olean' ! -name '*.private.olean' ! -name '*.server.olean' ) | sed 's#^\./##; s#\.olean$#.lean#' | LC_ALL=C sort > $GITHUB_WORKSPACE/vcvio-built.txt
+          : > $GITHUB_WORKSPACE/vcvio-srcs.txt
+          while read -r f; do [ -f ".lake/packages/VCVio/$f" ] && echo ".lake/packages/VCVio/$f" >> $GITHUB_WORKSPACE/vcvio-srcs.txt; done < $GITHUB_WORKSPACE/vcvio-built.txt
+          echo "VCVio modules built for lean-sphincs: $(wc -l < $GITHUB_WORKSPACE/vcvio-built.txt); with a source file: $(wc -l < $GITHUB_WORKSPACE/vcvio-srcs.txt)" | tee -a $GITHUB_STEP_SUMMARY
+          [ -s $GITHUB_WORKSPACE/vcvio-srcs.txt ] || { echo "no VCVio modules found: nothing replayed" | tee -a $GITHUB_STEP_SUMMARY; exit 2; }
+          mapfile -t srcs < $GITHUB_WORKSPACE/vcvio-srcs.txt   # one invocation: the tool starts clean, so a split list would lose results
+          s=0
+          REPLAY_JOBS=$(nproc) REPLAY_BUDGET=1500 REPLAY_OUT=$GITHUB_WORKSPACE/records-vcvio REPLAY_SRCROOT=.lake/packages/VCVio \
+          REPLAY_FALLBACK="$GITHUB_WORKSPACE/kr/kernel-replay replay \"\$LEAN_PATH\" {}" \
+            bash $GITHUB_WORKSPACE/kit/bin/lean-kernel-replay "${srcs[@]}" || s=$?
+          cp $GITHUB_WORKSPACE/vcvio-built.txt $GITHUB_WORKSPACE/records-vcvio/ 2>/dev/null || true
+          echo "$pin" > $GITHUB_WORKSPACE/records-vcvio/vcvio-rev.txt
+          { echo; echo "VCVio dependency layer:"; echo '```'; cat $GITHUB_WORKSPACE/records-vcvio/summary.json; echo '```'
+            awk -F'\t' '$2!="replayed"{print "- " $1 ": " $2}' $GITHUB_WORKSPACE/records-vcvio/results.tsv; } >> $GITHUB_STEP_SUMMARY
+          exit $s
+
       - name: keep the records
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: lean-sphincs-${{ runner.arch }}-${{ github.run_id }}
           path: records
+          retention-days: 90
+
+      - name: keep the dependency-layer records
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lean-sphincs-vcvio-${{ runner.arch }}-${{ github.run_id }}
+          path: records-vcvio
           retention-days: 90
 
   # EthLib's pq branch holds the leanXMSS proofs (the signatures pq-orbit would put on every validator). EthLib's own CI

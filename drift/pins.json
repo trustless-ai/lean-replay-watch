@@ -61,5 +61,20 @@
     "regex": "fromJSON\\(github\\.event_name == 'push' && '(\\[[^\\]]*\\])'",
     "expect": "[\"ubuntu-24.04\"]",
     "why": "the ethlib-pq job exists because a push to pq replays on x86-64 only (scheduled arm64 runs are master-only); if pushes gain arm64, cross-check or retire our job"
+  },
+  {
+    "name": "lean-sphincs dependencies are the ones the last replay covered",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/ethereum/lean-sphincs/main/formal/lake-manifest.json",
+    "expect_sha256": "51f03f21f797482aef2deb2cbdaf51bab6253b7c08789753634aadcb803cd509",
+    "why": "any dependency change (VCVio, Mathlib, QuantumFoundations, ...) means the next weekly replay covers different code; look at what moved (suggested by Pavlo, WG 22 Dec)"
+  },
+  {
+    "name": "lean-sphincs still uses VCVio f1e63c78 (the revision the dependency replay covers)",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/ethereum/lean-sphincs/main/formal/lake-manifest.json",
+    "regex": "\"url\": \"https://github.com/Verified-zkEVM/VCVio.git\",[^}]*?\"rev\": \"([0-9a-f]{40})\"",
+    "expect": "f1e63c780de398fb62206dd5890f27e1ad64e0e6",
+    "why": "the VCVio dependency-layer replay follows the manifest each week; this names the revision it last covered"
   }
 ]

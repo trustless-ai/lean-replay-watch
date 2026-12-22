@@ -30,6 +30,17 @@ Compare your `results.tsv` and `summary.json` with the run's artifact. The workf
 
 Verdicts are recompute-kit's tri-state: **verified-good** (every module accepted), **verified-bad** (the kernel rejected a module when it was replayed alone), **UNVERIFIABLE** (a module crashed or ran over budget, or a check could not run). A red run on one architecture and a green one on the other is itself a finding.
 
+## The dependency layer: VCVio, as lean-sphincs uses it
+
+lean-sphincs' proofs rest on VCVio (oracle computations, probability semantics, the hash-based scheme layer). After the
+lean-sphincs replay, the same job replays **the VCVio modules that this build of lean-sphincs actually compiled**, at the
+exact revision `formal/lake-manifest.json` pins (the step checks that the checked-out VCVio is that revision, and stops if
+not). Only built modules are listed, so the step compiles nothing; it has its own records (`lean-sphincs-vcvio-*`) and its
+own verdict. Two drift pins watch the manifest: one for any dependency change, one for the VCVio revision itself.
+Suggested by Pavlo in the working group, 22 Dec 2026.
+
+What it does not establish: the parts of VCVio that lean-sphincs does not import, or VCVio's own test and example files.
+
 ## EthLib `pq` (leanXMSS), weekly on x86_64 and arm64
 
 The second job replays [ethereum/EthLib](https://github.com/ethereum/EthLib)'s `pq` branch, which holds the leanXMSS
