@@ -30,6 +30,19 @@ Compare your `results.tsv` and `summary.json` with the run's artifact. The workf
 
 Verdicts are recompute-kit's tri-state: **verified-good** (every module accepted), **verified-bad** (the kernel rejected a module when it was replayed alone), **UNVERIFIABLE** (a module crashed or ran over budget, or a check could not run). A red run on one architecture and a green one on the other is itself a finding.
 
+## EthLib `pq` (leanXMSS), weekly on x86_64 and arm64
+
+The second job replays [ethereum/EthLib](https://github.com/ethereum/EthLib)'s `pq` branch, which holds the leanXMSS
+formalization (the hash-based signatures validators would use under proposals such as pq-orbit). EthLib's own CI replays
+`pq` on x86-64 only, when someone pushes to it: its weekly x86-64 + arm64 replay is a scheduled run, and GitHub runs
+scheduled workflows on the default branch (`master`) only. This job fills that gap: every Wednesday, `pq` at its latest
+commit is built from source on both architectures and replayed with **EthLib's own `scripts/replay.sh`, unchanged** (its
+negative control included), with `REPLAY_BUDGET=1500`. The script's hash and the commit are in each run's summary.
+
+What it does not establish: anything beyond EthLib's own check, run again on a second architecture at a known commit.
+The independent from-source replays of `pq@246adf33` on other machines are in the
+[lean-proof-replays](https://huggingface.co/datasets/Vertice-Criativo/lean-proof-replays) dataset.
+
 ## Drift check (weekly, after the replay)
 
 `drift.yml` runs every Wednesday at 06:30 UTC, after the replay, with recompute-kit's `bin/recompute-drift` (pinned by

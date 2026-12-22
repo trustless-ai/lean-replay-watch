@@ -98,3 +98,55 @@ jobs:
           name: lean-sphincs-${{ runner.arch }}-${{ github.run_id }}
           path: records
           retention-days: 90
+
+  # EthLib's pq branch holds the leanXMSS proofs (the signatures pq-orbit would put on every validator). EthLib's own CI
+  # replays pq on x86-64 only, on each push: its weekly x86-64 + arm64 replay is a scheduled run, and GitHub runs those on
+  # the default branch (master) only. This job replays pq weekly on both, with EthLib's own scripts/replay.sh, unchanged.
+  ethlib-pq:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 355
+    steps:
+      - name: free disk space
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost 2>/dev/null || true
+          sudo docker image prune -a -f > /dev/null 2>&1 || true
+          df -h / | tail -1 | tee -a $GITHUB_STEP_SUMMARY
+      - name: check out ethereum/EthLib at pq
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { repository: ethereum/EthLib, ref: pq, path: project }
+      - name: elan (pinned by tag and hash) + the project's toolchain
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh -o elan-init.sh
+          echo "a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53  elan-init.sh" | sha256sum -c -
+          sh elan-init.sh -y --no-modify-path --default-toolchain "$(cat project/lean-toolchain)"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: build from source (Mathlib from its published cache)
+        working-directory: project
+        run: |
+          echo "EthLib pq $(git rev-parse HEAD)  arch $(uname -m)  cores $(nproc)" | tee -a $GITHUB_STEP_SUMMARY
+          echo "replay.sh sha256 $(sha256sum scripts/replay.sh | cut -c1-64)" | tee -a $GITHUB_STEP_SUMMARY
+          lake exe cache get > $GITHUB_WORKSPACE/cache.log 2>&1 || { tail -5 $GITHUB_WORKSPACE/cache.log; exit 1; }
+          /usr/bin/time -v -o $GITHUB_WORKSPACE/build.time lake build --wfail > $GITHUB_WORKSPACE/build.log 2>&1 || { tail -20 $GITHUB_WORKSPACE/build.log; exit 1; }
+          grep -E "Elapsed|Maximum resident" $GITHUB_WORKSPACE/build.time
+      - name: kernel replay with EthLib's own scripts/replay.sh (unchanged)
+        working-directory: project
+        run: |
+          mkdir -p $GITHUB_WORKSPACE/records
+          s=0; REPLAY_JOBS=$(nproc) REPLAY_BUDGET=1500 bash scripts/replay.sh > $GITHUB_WORKSPACE/records/replay.log 2>&1 || s=$?
+          cp $GITHUB_WORKSPACE/build.time $GITHUB_WORKSPACE/records/ 2>/dev/null || true
+          git status --short | wc -l | sed 's/^/checkout status lines after: /' | tee -a $GITHUB_WORKSPACE/records/replay.log
+          { echo; echo "replay.sh exit $s"; echo '```'; grep -E "rejects|replaying|replayed in|failed|did not replay|crash" $GITHUB_WORKSPACE/records/replay.log | tail -12; echo '```'; } >> $GITHUB_STEP_SUMMARY
+          tail -5 $GITHUB_WORKSPACE/records/replay.log
+          exit $s
+      - name: keep the records
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ethlib-pq-${{ runner.arch }}-${{ github.run_id }}
+          path: records
+          retention-days: 90
