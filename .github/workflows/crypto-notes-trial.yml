@@ -1,0 +1,142 @@
+name: crypto-notes-trial
+
+# TRIAL, not the weekly watch: one manual pass of one checked note of anthropics/crypto-notes on x86_64 and arm64, to
+# measure what a note plus its checks costs before any cadence is set (WG General, 22 Dec). Two independent replays:
+#   1. the note's own checks, tools/lean/check.py audit basis lock + replay, run unchanged from the pinned commit;
+#   2. recompute-kit's bin/lean-kernel-replay over the note's own modules (negative control first, tri-state verdict).
+# Each keeps its own verdict. This is our own independent run: crypto-notes takes no PRs or issues, and nothing here
+# was reviewed upstream. Coverage: 1 of the 17 notes that carry a SOUNDNESS.md and a check.sh (223 notes in the repo).
+
+on:
+  push:
+    branches: [trial/crypto-notes-000011]
+  workflow_dispatch:
+
+permissions: { contents: read }
+
+env:
+  CN_COMMIT: a9d52cd52f439085d5bcb306a8c318cd258878e9   # anthropics/crypto-notes, "Initial release" (22 Dec 2026)
+  NOTE: 000011-bitcoin-upgrade
+  KIT_REPO: Echo-Merlini/recompute-kit
+  KIT_COMMIT: 9df7849edf087e929573f7af462427cd252566ca      # trustless-ai/recompute-kit#112 head
+  KIT_TOOL_SHA256: 488579d2481309b44ec042cb63a34933c315b1555aa9694ea40a9f607b30d770
+  KIT_FIXTURE_SHA256: e9f122e42827b375646dbf32f4558016b684871e00190d9c36b95cf1b6866f7c
+  KR_REPO: leanEthereum/leanVM
+  KR_COMMIT: 1dc25498
+  KR_SHA256: 718c59abfd093f765ee28bba2d8b7352ce83a00744238f00d03d4fd40dd5debc
+
+jobs:
+  note:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 355
+    steps:
+      - name: free disk space
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost 2>/dev/null || true
+          sudo docker image prune -a -f > /dev/null 2>&1 || true
+          df -h / | tail -1 | tee -a $GITHUB_STEP_SUMMARY
+
+      # The note needs its neighbours 000005 and 000014 (REQUIREMENTS.md) and the shared tools/.
+      - name: check out anthropics/crypto-notes at the pinned commit (the note, its neighbours, tools)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: anthropics/crypto-notes
+          ref: ${{ env.CN_COMMIT }}
+          path: cn
+          sparse-checkout: |
+            tools
+            notes/000005-pq-voprf
+            notes/000011-bitcoin-upgrade
+            notes/000014-standards
+
+      - name: identity of what is checked
+        working-directory: cn
+        run: |
+          mkdir -p $GITHUB_WORKSPACE/records-own $GITHUB_WORKSPACE/records-kit
+          { echo "crypto-notes $(git rev-parse HEAD)  note $NOTE  arch $(uname -m)  cores $(nproc)"
+            [ "$(git rev-parse HEAD)" = "$CN_COMMIT" ] && echo "commit matches the pin" || { echo "COMMIT IS NOT THE PIN"; exit 2; }
+            echo "lean-toolchain $(cat notes/$NOTE/lean/lean-toolchain)"
+            echo "mathlib $(python3 -c "import json; print([p['rev'] for p in json.load(open('notes/$NOTE/lean/lake-manifest.json'))['packages'] if p['name']=='mathlib'][0])")"
+            echo "tools/lean manifest sha256 $(cd tools/lean && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-64)"
+            echo "check.sh sha256 $(sha256sum notes/$NOTE/check.sh | cut -c1-64)"
+            echo "independent run by trustless-ai/lean-replay-watch; crypto-notes takes no PRs or issues; not reviewed upstream"
+          } | tee $GITHUB_WORKSPACE/identity.txt | tee -a $GITHUB_STEP_SUMMARY
+          (cd tools/lean && find . -type f | LC_ALL=C sort | xargs sha256sum) > $GITHUB_WORKSPACE/tools-lean.sha256
+
+      - name: the kit tool, its fixture and the fallback checker, each checked against its pinned hash; elan
+        run: |
+          mkdir -p kit/bin kit/tools/lean-kernel-replay
+          base=https://raw.githubusercontent.com/$KIT_REPO/$KIT_COMMIT
+          curl -sSfL -o kit/bin/lean-kernel-replay $base/bin/lean-kernel-replay
+          curl -sSfL -o kit/tools/lean-kernel-replay/ReplayFixture.lean $base/tools/lean-kernel-replay/ReplayFixture.lean
+          curl -sSfL -o KernelReplay.lean https://raw.githubusercontent.com/$KR_REPO/$KR_COMMIT/formal/tools/KernelReplay.lean
+          printf '%s  %s\n' "$KIT_TOOL_SHA256" kit/bin/lean-kernel-replay "$KIT_FIXTURE_SHA256" kit/tools/lean-kernel-replay/ReplayFixture.lean "$KR_SHA256" KernelReplay.lean | sha256sum -c -
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh -o elan-init.sh
+          echo "a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53  elan-init.sh" | sha256sum -c -
+          sh elan-init.sh -y --no-modify-path --default-toolchain "$(cat cn/notes/$NOTE/lean/lean-toolchain)"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: build (Mathlib from its published cache if it has this revision, else from source)
+        id: build
+        working-directory: cn/notes/${{ env.NOTE }}/lean
+        run: |
+          if lake exe cache get > $GITHUB_WORKSPACE/cache.log 2>&1; then echo "mathlib: published cache" | tee -a $GITHUB_STEP_SUMMARY
+          else echo "mathlib: NO cache for this revision, building from source" | tee -a $GITHUB_STEP_SUMMARY; tail -3 $GITHUB_WORKSPACE/cache.log; fi
+          /usr/bin/time -v -o $GITHUB_WORKSPACE/build.time lake build --wfail > $GITHUB_WORKSPACE/build.log 2>&1 || { tail -30 $GITHUB_WORKSPACE/build.log; exit 1; }
+          grep -E "Elapsed|Maximum resident" $GITHUB_WORKSPACE/build.time | tee -a $GITHUB_STEP_SUMMARY
+          df -h / | tail -1 | tee -a $GITHUB_STEP_SUMMARY
+
+      - name: "1. the note's own checks, unchanged: check.py audit basis lock"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: cn/notes/${{ env.NOTE }}/lean
+        run: |
+          s=0; /usr/bin/time -v -o $GITHUB_WORKSPACE/records-own/audit.time python3 ../../../tools/lean/check.py audit basis lock > $GITHUB_WORKSPACE/records-own/audit-basis-lock.log 2>&1 || s=$?
+          echo "exit $s" >> $GITHUB_WORKSPACE/records-own/audit-basis-lock.log
+          { echo; echo "own checks audit basis lock: exit $s"; echo '```'; grep -E "PASS|FAIL|SKIP" $GITHUB_WORKSPACE/records-own/audit-basis-lock.log | tail -8; echo '```'; } >> $GITHUB_STEP_SUMMARY
+          exit $s
+
+      - name: "1. the note's own checks, unchanged: check.py replay (planted faults first)"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: cn/notes/${{ env.NOTE }}/lean
+        run: |
+          s=0; /usr/bin/time -v -o $GITHUB_WORKSPACE/records-own/replay.time python3 ../../../tools/lean/check.py replay > $GITHUB_WORKSPACE/records-own/replay.log 2>&1 || s=$?
+          echo "exit $s" >> $GITHUB_WORKSPACE/records-own/replay.log
+          grep -E "Elapsed|Maximum resident" $GITHUB_WORKSPACE/records-own/replay.time
+          { echo; echo "own check replay: exit $s"; echo '```'; tail -6 $GITHUB_WORKSPACE/records-own/replay.log; echo '```'; } >> $GITHUB_STEP_SUMMARY
+          exit $s
+
+      - name: compile the fallback checker with the note's toolchain
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          mkdir -p kr && cp KernelReplay.lean kr/ && cd kr
+          LEAN_PATH= lean --root=. -c KernelReplay.c KernelReplay.lean && leanc -O2 -o kernel-replay KernelReplay.c
+
+      - name: "2. recompute-kit lean-kernel-replay over the note's own modules"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: cn/notes/${{ env.NOTE }}/lean
+        run: |
+          srcs=$(for s in Challenge.lean Solution.lean Spec Proof Witness; do [ -e "$s" ] && echo "$s"; done)
+          s=0
+          REPLAY_JOBS=$(nproc) REPLAY_BUDGET=1500 REPLAY_OUT=$GITHUB_WORKSPACE/records-kit \
+          REPLAY_FALLBACK="$GITHUB_WORKSPACE/kr/kernel-replay replay \"\$LEAN_PATH\" {}" \
+            bash $GITHUB_WORKSPACE/kit/bin/lean-kernel-replay $srcs || s=$?
+          { echo; echo "recompute-kit lean-kernel-replay: exit $s"; echo '```'; cat $GITHUB_WORKSPACE/records-kit/summary.json; echo '```'
+            awk -F'\t' '$2!="replayed"{print "- " $1 ": " $2}' $GITHUB_WORKSPACE/records-kit/results.tsv; } >> $GITHUB_STEP_SUMMARY
+          exit $s
+
+      - name: keep the records (two verdicts, kept apart)
+        if: always()
+        run: |
+          for d in records-own records-kit; do mkdir -p $d; cp identity.txt tools-lean.sha256 $d/ 2>/dev/null || true; cp build.time cache.log $d/ 2>/dev/null || true; done
+          tail -200 build.log > records-own/build-tail.log 2>/dev/null || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with: { name: "crypto-notes-${{ env.NOTE }}-own-checks-${{ runner.arch }}-${{ github.run_id }}", path: records-own, retention-days: 90 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with: { name: "crypto-notes-${{ env.NOTE }}-kit-replay-${{ runner.arch }}-${{ github.run_id }}", path: records-kit, retention-days: 90 }
