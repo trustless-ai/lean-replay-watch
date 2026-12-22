@@ -48,7 +48,7 @@ The independent from-source replays of `pq@246adf33` on other machines are in th
 `drift.yml` runs every Wednesday at 06:30 UTC, after the replay, with recompute-kit's `bin/recompute-drift` (pinned by
 commit and hash). It checks whether anything we cite or depend on has moved upstream, using the pins in `drift/pins.json`:
 the dataset revision EthLib's `SOUNDNESS.md` cites, leanVM's `KernelReplay.lean`, lean-sphincs' Lean version and elan
-installer pin, the `lean-kernel-replay` version this repo pins, and the FlashProve and Rattle commits our published
+installer pin, the `lean-kernel-replay` version this repo pins, whether EthLib still replays `pq` on x86-64 only (the reason the `ethlib-pq` job exists), and the FlashProve and Rattle commits our published
 re-checks describe. lean-sphincs `main` is not pinned there, because the replay above follows it.
 
 Each pin comes out UNCHANGED, CHANGED (both values shown) or UNREACHABLE. A CHANGED pin fails the run; an UNREACHABLE one

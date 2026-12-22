@@ -1,28 +1,65 @@
 [
-  {"name": "EthLib SOUNDNESS.md cites the replay records at a fixed revision", "kind": "url",
-   "url": "https://raw.githubusercontent.com/ethereum/EthLib/master/SOUNDNESS.md",
-   "regex": "lean-proof-replays/tree/([0-9a-f]{40})", "expect": "ffe97bf50c4e8f7eb4d4af3427db001184ab7efc",
-   "why": "ethereum/EthLib#7084 cites the replay dataset at this revision"},
-  {"name": "leanVM KernelReplay.lean on main is the file the fallback pins", "kind": "url",
-   "url": "https://raw.githubusercontent.com/leanEthereum/leanVM/main/formal/tools/KernelReplay.lean",
-   "expect_sha256": "718c59abfd093f765ee28bba2d8b7352ce83a00744238f00d03d4fd40dd5debc",
-   "why": "replay-watch fetches it at leanVM 1dc25498; a change upstream means the pin may be out of date"},
-  {"name": "lean-sphincs still builds with Lean v4.36.0", "kind": "url",
-   "url": "https://raw.githubusercontent.com/ethereum/lean-sphincs/main/formal/lean-toolchain",
-   "regex": "v(\\d+\\.\\d+\\.\\d+)", "expect": "4.36.0",
-   "why": "a toolchain change can change which modules crash leanchecker, and so the fallback's role"},
-  {"name": "lean-sphincs CI still pins the elan installer replay-watch uses", "kind": "url",
-   "url": "https://raw.githubusercontent.com/ethereum/lean-sphincs/main/.github/actions/build-lean/action.yml",
-   "regex": "leanprover/elan/([0-9a-f]{40})/elan-init.sh", "expect": "36ddaff586712bd1b667caf5ee2a55137eb5a89a",
-   "why": "replay-watch mirrors lean-sphincs' own elan pin"},
-  {"name": "lean-kernel-replay is still the reviewed version replay-watch pins", "kind": "git-ref",
-   "repo": "https://github.com/Echo-Merlini/recompute-kit", "ref": "feat/lean-kernel-replay",
-   "expect": "a4fc2f7bc4e3f3f4c94f35c777bc8415c485b9ae",
-   "why": "trustless-ai/recompute-kit#112 head; a new commit means replay-watch should move its pin"},
-  {"name": "FlashProve main is the release our re-check describes (0.20.0)", "kind": "git-ref",
-   "repo": "https://github.com/anthropics/FlashProve", "ref": "main", "expect": "c0b901329435f3060a9b98720529ef1d5575ae69",
-   "why": "the FlashProve 2 re-check in Vertice-Criativo/flashprove-reproductions"},
-  {"name": "Rattle main is the commit our replays describe (3237c149)", "kind": "git-ref",
-   "repo": "https://github.com/anthropics/rattle", "ref": "main", "expect": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
-   "why": "the Deucalion Rattle replays and rattle#1542"}
+  {
+    "name": "EthLib SOUNDNESS.md cites the replay records at a fixed revision",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/ethereum/EthLib/master/SOUNDNESS.md",
+    "regex": "lean-proof-replays/tree/([0-9a-f]{40})",
+    "expect": "ffe97bf50c4e8f7eb4d4af3427db001184ab7efc",
+    "why": "ethereum/EthLib#7084 cites the replay dataset at this revision"
+  },
+  {
+    "name": "leanVM KernelReplay.lean on main is the file the fallback pins",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/leanEthereum/leanVM/main/formal/tools/KernelReplay.lean",
+    "expect_sha256": "718c59abfd093f765ee28bba2d8b7352ce83a00744238f00d03d4fd40dd5debc",
+    "why": "replay-watch fetches it at leanVM 1dc25498; a change upstream means the pin may be out of date"
+  },
+  {
+    "name": "lean-sphincs still builds with Lean v4.36.0",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/ethereum/lean-sphincs/main/formal/lean-toolchain",
+    "regex": "v(\\d+\\.\\d+\\.\\d+)",
+    "expect": "4.36.0",
+    "why": "a toolchain change can change which modules crash leanchecker, and so the fallback's role"
+  },
+  {
+    "name": "lean-sphincs CI still pins the elan installer replay-watch uses",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/ethereum/lean-sphincs/main/.github/actions/build-lean/action.yml",
+    "regex": "leanprover/elan/([0-9a-f]{40})/elan-init.sh",
+    "expect": "36ddaff586712bd1b667caf5ee2a55137eb5a89a",
+    "why": "replay-watch mirrors lean-sphincs' own elan pin"
+  },
+  {
+    "name": "lean-kernel-replay is still the reviewed version replay-watch pins",
+    "kind": "git-ref",
+    "repo": "https://github.com/Echo-Merlini/recompute-kit",
+    "ref": "feat/lean-kernel-replay",
+    "expect": "a4fc2f7bc4e3f3f4c94f35c777bc8415c485b9ae",
+    "why": "trustless-ai/recompute-kit#112 head; a new commit means replay-watch should move its pin"
+  },
+  {
+    "name": "FlashProve main is the release our re-check describes (0.20.0)",
+    "kind": "git-ref",
+    "repo": "https://github.com/anthropics/FlashProve",
+    "ref": "main",
+    "expect": "c0b901329435f3060a9b98720529ef1d5575ae69",
+    "why": "the FlashProve 2 re-check in Vertice-Criativo/flashprove-reproductions"
+  },
+  {
+    "name": "Rattle main is the commit our replays describe (3237c149)",
+    "kind": "git-ref",
+    "repo": "https://github.com/anthropics/rattle",
+    "ref": "main",
+    "expect": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "why": "the Deucalion Rattle replays and rattle#1542"
+  },
+  {
+    "name": "EthLib still replays pq on x86-64 only (on push)",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/ethereum/EthLib/pq/.github/workflows/replay.yml",
+    "regex": "fromJSON\\(github\\.event_name == 'push' && '(\\[[^\\]]*\\])'",
+    "expect": "[\"ubuntu-24.04\"]",
+    "why": "the ethlib-pq job exists because a push to pq replays on x86-64 only (scheduled arm64 runs are master-only); if pushes gain arm64, cross-check or retire our job"
+  }
 ]
