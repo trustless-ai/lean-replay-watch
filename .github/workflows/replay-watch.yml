@@ -35,6 +35,15 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 340
     steps:
+      # A from-source build (Mathlib cache + every other dependency + the project) does not fit in a standard runner's
+      # free disk. Remove preinstalled toolchains this job never uses; print the free space before and after.
+      - name: free disk space
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost 2>/dev/null || true
+          sudo docker image prune -a -f > /dev/null 2>&1 || true
+          df -h / | tail -1 | tee -a $GITHUB_STEP_SUMMARY
+
       - name: check out ethereum/lean-sphincs
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { repository: ethereum/lean-sphincs, ref: "${{ inputs.ref || 'main' }}", path: project }
