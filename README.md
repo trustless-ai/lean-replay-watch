@@ -30,6 +30,18 @@ Compare your `results.tsv` and `summary.json` with the run's artifact. The workf
 
 Verdicts are recompute-kit's tri-state: **verified-good** (every module accepted), **verified-bad** (the kernel rejected a module when it was replayed alone), **UNVERIFIABLE** (a module crashed or ran over budget, or a check could not run). A red run on one architecture and a green one on the other is itself a finding.
 
+## Drift check (weekly, after the replay)
+
+`drift.yml` runs every Wednesday at 06:30 UTC, after the replay, with recompute-kit's `bin/recompute-drift` (pinned by
+commit and hash). It checks whether anything we cite or depend on has moved upstream, using the pins in `drift/pins.json`:
+the dataset revision EthLib's `SOUNDNESS.md` cites, leanVM's `KernelReplay.lean`, lean-sphincs' Lean version and elan
+installer pin, the `lean-kernel-replay` version this repo pins, and the FlashProve and Rattle commits our published
+re-checks describe. lean-sphincs `main` is not pinned there, because the replay above follows it.
+
+Each pin comes out UNCHANGED, CHANGED (both values shown) or UNREACHABLE. A CHANGED pin fails the run; an UNREACHABLE one
+fails too, labelled separately, so "upstream moved" and "couldn't check" never look alike. What it does not establish:
+whether a change matters. It says that something moved, and what to look at.
+
 ## Records kept elsewhere
 
 Planned, not running yet: Vértice Criativo copying the weekly records into the public dataset [Vertice-Criativo/lean-proof-replays](https://huggingface.co/datasets/Vertice-Criativo/lean-proof-replays), next to its from-source replays on other machines. No credential for that copy will live in this repository.

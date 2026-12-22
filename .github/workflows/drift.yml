@@ -1,0 +1,42 @@
+name: drift
+
+# Every week, a few hours after replay-watch, check whether anything we cite or depend on has moved upstream:
+# a citation of our records, the fallback checker's file, the toolchain and installer pins, the tool version, and the
+# releases our published re-checks describe. lean-sphincs main itself is not pinned here: replay-watch replays it.
+# A CHANGED pin fails the run; an UNREACHABLE one fails too, and is labelled as such: "upstream moved" and
+# "couldn't check" must never look alike.
+
+on:
+  schedule:
+    - cron: "30 6 * * 3"   # Wednesdays 06:30 UTC, after replay-watch (03:23 UTC, about 2 hours)
+  workflow_dispatch:
+
+permissions: { contents: read }
+
+env:
+  # recompute-kit's bin/recompute-drift, pinned by commit and hash (trustless-ai/recompute-kit#114).
+  KIT_REPO: Echo-Merlini/recompute-kit
+  KIT_COMMIT: 8b98bf42721109b348654c88d95d68944e1e00d8
+  KIT_DRIFT_SHA256: b13ac9ee478c446475a89461b4d73a2791d89f63aae7d664f2ae642dbf3d8d28
+
+jobs:
+  drift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: the tool, checked against its pinned hash
+        run: |
+          curl -sSfL -o recompute-drift https://raw.githubusercontent.com/$KIT_REPO/$KIT_COMMIT/bin/recompute-drift
+          echo "$KIT_DRIFT_SHA256  recompute-drift" | sha256sum -c -
+      - name: compare every pin with upstream
+        run: |
+          s=0; python3 recompute-drift drift/pins.json --json drift-report.json > drift.txt 2>&1 || s=$?
+          cat drift.txt
+          case $s in 0) h="all pins unchanged";; 1) h="CHANGED: something we cite or depend on moved upstream";;
+                     2) h="UNREACHABLE: some pins could not be checked (nothing changed among the rest)";; *) h="usage error (exit $s)";; esac
+          { echo "### drift: $h"; echo; echo '```'; cat drift.txt; echo '```'; } >> $GITHUB_STEP_SUMMARY
+          exit $s
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with: { name: "drift-${{ github.run_id }}", path: drift-report.json, retention-days: 90 }
