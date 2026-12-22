@@ -1,0 +1,91 @@
+name: replay-watch
+
+# Every week, rebuild each watched Lean project from source at its latest commit, on x86_64 and on arm64,
+# and replay every module through Lean's kernel with recompute-kit's bin/lean-kernel-replay.
+# The verdict is the kit's tri-state: verified-good / verified-bad / UNVERIFIABLE. Records are kept as artifacts.
+
+on:
+  schedule:
+    - cron: "23 3 * * 3"   # Wednesdays 03:23 UTC
+  workflow_dispatch:
+    inputs:
+      ref: { description: "lean-sphincs ref to replay (default: main)", required: false, default: "main" }
+
+permissions: { contents: read }
+
+env:
+  # The tool, pinned by commit and hash (trustless-ai/recompute-kit#112; move to recompute-kit main once merged).
+  KIT_REPO: Echo-Merlini/recompute-kit
+  KIT_COMMIT: 2bcaf8fc576f143f01642bdd24494779edf0d60c
+  KIT_TOOL_SHA256: d40398593517fa2b5d26c1ddbd027485712646d431529555dfb7affa417f735d
+  KIT_FIXTURE_SHA256: e9f122e42827b375646dbf32f4558016b684871e00190d9c36b95cf1b6866f7c
+  # Second checker for modules leanchecker crashes on (lean4#17082): leanVM's KernelReplay.lean (Apache-2.0), pinned.
+  KR_REPO: leanEthereum/leanVM
+  KR_COMMIT: 1dc25498
+  KR_SHA256: 718c59abfd093f765ee28bba2d8b7352ce83a00744238f00d03d4fd40dd5debc
+  # elan at the commit lean-sphincs' own CI pins.
+  ELAN_COMMIT: 36ddaff586712bd1b667caf5ee2a55137eb5a89a
+
+jobs:
+  lean-sphincs:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 340
+    steps:
+      - name: check out ethereum/lean-sphincs
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { repository: ethereum/lean-sphincs, ref: "${{ inputs.ref || 'main' }}", path: project }
+
+      - name: the tool, its fixture and the fallback checker, each checked against its pinned hash
+        run: |
+          mkdir -p kit/bin kit/tools/lean-kernel-replay
+          base=https://raw.githubusercontent.com/$KIT_REPO/$KIT_COMMIT
+          curl -sSfL -o kit/bin/lean-kernel-replay $base/bin/lean-kernel-replay
+          curl -sSfL -o kit/tools/lean-kernel-replay/ReplayFixture.lean $base/tools/lean-kernel-replay/ReplayFixture.lean
+          curl -sSfL -o KernelReplay.lean https://raw.githubusercontent.com/$KR_REPO/$KR_COMMIT/formal/tools/KernelReplay.lean
+          curl -sSfL -o elan-init.sh https://raw.githubusercontent.com/leanprover/elan/$ELAN_COMMIT/elan-init.sh
+          printf '%s  %s\n' "$KIT_TOOL_SHA256" kit/bin/lean-kernel-replay "$KIT_FIXTURE_SHA256" kit/tools/lean-kernel-replay/ReplayFixture.lean "$KR_SHA256" KernelReplay.lean | sha256sum -c -
+          sha256sum elan-init.sh
+
+      - name: elan + the project's toolchain
+        run: |
+          sh elan-init.sh -y --no-modify-path --default-toolchain "$(cat project/formal/lean-toolchain)"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: build from source (Mathlib from its published cache)
+        working-directory: project/formal
+        run: |
+          echo "commit $(git -C .. rev-parse HEAD)  arch $(uname -m)  cores $(nproc)" | tee -a $GITHUB_STEP_SUMMARY
+          lake exe cache get > $GITHUB_WORKSPACE/cache.log 2>&1 || { tail -5 $GITHUB_WORKSPACE/cache.log; exit 1; }
+          /usr/bin/time -v -o $GITHUB_WORKSPACE/build.time lake build --wfail > $GITHUB_WORKSPACE/build.log 2>&1 || { tail -20 $GITHUB_WORKSPACE/build.log; exit 1; }
+          grep -E "Elapsed|Maximum resident" $GITHUB_WORKSPACE/build.time
+
+      - name: compile the fallback checker with the project's toolchain
+        working-directory: project/formal
+        run: |
+          mkdir -p $GITHUB_WORKSPACE/kr && cp $GITHUB_WORKSPACE/KernelReplay.lean $GITHUB_WORKSPACE/kr/
+          cd $GITHUB_WORKSPACE/kr && LEAN_PATH= lean --root=. -c KernelReplay.c KernelReplay.lean && leanc -O2 -o kernel-replay KernelReplay.c
+
+      - name: kernel replay
+        working-directory: project/formal
+        run: |
+          srcs=$(for s in leanSphincs.lean AxiomsCheck.lean StatementsCheck.lean Model Scheme Statements Proof Tests; do [ -e "$s" ] && echo "$s"; done)
+          s=0
+          REPLAY_JOBS=$(nproc) REPLAY_BUDGET=1500 REPLAY_OUT=$GITHUB_WORKSPACE/records \
+          REPLAY_FALLBACK="$GITHUB_WORKSPACE/kr/kernel-replay replay \"\$LEAN_PATH\" {}" \
+            bash $GITHUB_WORKSPACE/kit/bin/lean-kernel-replay $srcs || s=$?
+          cp $GITHUB_WORKSPACE/build.time $GITHUB_WORKSPACE/records/ 2>/dev/null || true
+          { echo; echo '```'; cat $GITHUB_WORKSPACE/records/summary.json; echo '```'
+            awk -F'\t' '$2!="replayed"{print "- " $1 ": " $2}' $GITHUB_WORKSPACE/records/results.tsv; } >> $GITHUB_STEP_SUMMARY
+          exit $s
+
+      - name: keep the records
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lean-sphincs-${{ runner.arch }}-${{ github.run_id }}
+          path: records
+          retention-days: 90
