@@ -1,0 +1,260 @@
+name: crypto-notes
+
+# Weekly, on x86_64 and arm64: checked notes of anthropics/crypto-notes at a pinned commit, each with up to four verdicts
+# that are kept apart and never added together:
+#   1. the note's own check.sh, unchanged, with ONLY= choosing its proof stages: build, audit, basis, lock, replay,
+#      controls (planted faults the checks must refuse). 000011 only;
+#   2. the note's own check.sh stage kernels: con-leche and nanoda, the two kernels other than Lean's that ship in the
+#      Lean 4.35.0 release (pinned by sha256 below), check the claims from scratch after planted faults. 000011 only. Reported per
+#      architecture; check.sh reports both kernels together, so this record does not separate them;
+#   3. recompute-kit's bin/lean-kernel-replay over the note's own modules (Lean's kernel via leanchecker, negative
+#      control first, tri-state verdict). 000011 only;
+#   4. note 000222 only: the same tool over VCVio at the revision its lake-manifest.json pins (98dc1089), built as
+#      its check.sh libraries() builds it. 000222's own games are compiled outside Lake from 12 other notes and are not
+#      checked here; for 000222 this is the only verdict. lean-sphincs' VCVio (f1e63c78) is replayed by
+#      replay-watch.yml; the two revisions are two separate verdicts.
+# This is our own independent run: crypto-notes takes no PRs or issues, and nothing here was reviewed upstream.
+# Coverage: 1 of the 17 notes that carry a SOUNDNESS.md and a check.sh is checked (000011), plus the VCVio revision a
+# second one (000222) builds on (223 notes in the repo). The commit is pinned;
+# drift.yml says when the note's checks change upstream. The first manual pass (run 51197290301) measured the cost.
+
+on:
+  schedule:
+    - cron: "41 4 * * 3"   # Wednesdays 04:41 UTC, after replay-watch (03:23) and before drift (06:30)
+  workflow_dispatch:
+
+permissions: { contents: read }
+
+env:
+  CN_COMMIT: a9d52cd52f439085d5bcb306a8c318cd258878e9   # anthropics/crypto-notes, "Initial release" (22 Dec 2026)
+  KIT_REPO: Echo-Merlini/recompute-kit
+  KIT_COMMIT: 9df7849edf087e929573f7af462427cd252566ca      # trustless-ai/recompute-kit#112 head (reviewed); move to main once merged
+  KIT_TOOL_SHA256: 488579d2481309b44ec042cb63a34933c315b1555aa9694ea40a9f607b30d770
+  KIT_FIXTURE_SHA256: e9f122e42827b375646dbf32f4558016b684871e00190d9c36b95cf1b6866f7c
+  KR_REPO: leanEthereum/leanVM
+  KR_COMMIT: 1dc25498
+  KR_SHA256: 718c59abfd093f765ee28bba2d8b7352ce83a00744238f00d03d4fd40dd5debc
+  # The Lean 4.35.0 release (con-leche, nanoda, the exporter's source), by the digests GitHub publishes for the assets,
+  # which are also the ones tools/lean/README.md of crypto-notes names.
+  LEAN435_URL: https://github.com/leanprover/lean4/releases/download/v4.35.0
+  LEAN435_X64_SHA256: 7289597a44543246c9227b8cae501767e095ce17f6d448b95fc4a8dc97268f6d
+  LEAN435_ARM64_SHA256: c8f0f8a3920e839718b1343e6781fd80a3e9b1024fbcd7078eb30f54e806b028
+
+jobs:
+  note:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        note: [000011-bitcoin-upgrade, 000222-security-games-against-vcvio]
+        include:
+          # lake: the folder with the note's lakefile. neighbours: other notes it builds against (its REQUIREMENTS.md).
+          - note: 000011-bitcoin-upgrade
+            lake: lean
+            neighbours: "notes/000005-pq-voprf notes/000014-standards"
+            targets: ""
+            wfail: "--wfail"   # as its check.sh build() builds
+            own: true
+            stages: "build|audit|basis|lock|replay|controls/proofs"   # not controls/programs: C programs, no proof
+            kit_srcs: "Challenge.lean Solution.lean Spec Proof Witness"
+            vcvio: false
+          - note: 000222-security-games-against-vcvio
+            lake: "."
+            neighbours: ""
+            # 000222's games are compiled outside Lake by its build.py, in 19 worlds drawn from 12 other notes, so they are
+            # not checked here. Built: exactly what its check.sh libraries() builds, VCVio at 98dc1089 and four modules.
+            targets: "VCVio VCVio/LatticeCrypto.HardnessAssumptions.ShortIntegerSolution VCVio/LatticeCrypto.MLDSA.SecurityNMA VCVio/LatticeCrypto.MLDSA.Concrete.NTT VCVio/LatticeCrypto.MLDSA.Concrete.Rounding"
+            wfail: ""          # its check.sh libraries() builds without --wfail; VCVio 98dc1089 has deprecation warnings
+            own: false
+            stages: ""
+            kit_srcs: ""
+            vcvio: true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 355
+    env:
+      NOTE: ${{ matrix.note }}
+      LAKE_DIR: cn/notes/${{ matrix.note }}/${{ matrix.lake }}
+    steps:
+      - name: free disk space
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost 2>/dev/null || true
+          sudo docker image prune -a -f > /dev/null 2>&1 || true
+          df -h / | tail -1 | tee -a $GITHUB_STEP_SUMMARY
+
+      - name: check out anthropics/crypto-notes at the pinned commit (the note, its neighbours, tools)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: anthropics/crypto-notes
+          ref: ${{ env.CN_COMMIT }}
+          path: cn
+          sparse-checkout: |
+            tools
+            notes/${{ matrix.note }}
+      - name: and the neighbours it builds against
+        if: ${{ matrix.neighbours != '' }}
+        working-directory: cn
+        run: git sparse-checkout add ${{ matrix.neighbours }}
+
+      - name: identity of what is checked
+        working-directory: cn
+        run: |
+          mkdir -p $GITHUB_WORKSPACE/records-own $GITHUB_WORKSPACE/records-kernels $GITHUB_WORKSPACE/records-kit $GITHUB_WORKSPACE/records-vcvio
+          L=notes/$NOTE/${{ matrix.lake }}
+          { echo "crypto-notes $(git rev-parse HEAD)  note $NOTE  arch $(uname -m)  cores $(nproc)  $(date -u +%FT%TZ)"
+            [ "$(git rev-parse HEAD)" = "$CN_COMMIT" ] && echo "commit matches the pin" || { echo "COMMIT IS NOT THE PIN"; exit 2; }
+            echo "lean-toolchain $(cat $L/lean-toolchain)"
+            python3 -c "import json,sys; [print(p['name'], p['rev']) for p in json.load(open(sys.argv[1]))['packages'] if p['name'] in ('mathlib','VCVio')]" $L/lake-manifest.json
+            echo "tools manifest sha256 $(cd tools && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-64)"
+            echo "check.sh sha256 $(sha256sum notes/$NOTE/check.sh | cut -c1-64)"
+            echo "independent run by trustless-ai/lean-replay-watch; crypto-notes takes no PRs or issues; not reviewed upstream"
+          } | tee $GITHUB_WORKSPACE/identity.txt | tee -a $GITHUB_STEP_SUMMARY
+          (cd tools && find . -type f | LC_ALL=C sort | xargs sha256sum) > $GITHUB_WORKSPACE/tools.sha256
+
+      - name: the kit tool, its fixture, the fallback checker and the Lean 4.35.0 release, each against its pinned hash; elan
+        run: |
+          mkdir -p kit/bin kit/tools/lean-kernel-replay
+          base=https://raw.githubusercontent.com/$KIT_REPO/$KIT_COMMIT
+          curl -sSfL -o kit/bin/lean-kernel-replay $base/bin/lean-kernel-replay
+          curl -sSfL -o kit/tools/lean-kernel-replay/ReplayFixture.lean $base/tools/lean-kernel-replay/ReplayFixture.lean
+          curl -sSfL -o KernelReplay.lean https://raw.githubusercontent.com/$KR_REPO/$KR_COMMIT/formal/tools/KernelReplay.lean
+          printf '%s  %s\n' "$KIT_TOOL_SHA256" kit/bin/lean-kernel-replay "$KIT_FIXTURE_SHA256" kit/tools/lean-kernel-replay/ReplayFixture.lean "$KR_SHA256" KernelReplay.lean | sha256sum -c -
+          if [ "$(uname -m)" = aarch64 ]; then f=lean-4.35.0-linux_aarch64.tar.zst; h=$LEAN435_ARM64_SHA256; else f=lean-4.35.0-linux.tar.zst; h=$LEAN435_X64_SHA256; fi
+          curl -sSfL -o $f $LEAN435_URL/$f && echo "$h  $f" | sha256sum -c -
+          mkdir -p lean435 && tar --zstd -xf $f -C lean435 --strip-components=1 && rm $f
+          ls lean435/bin/con-leche lean435/bin/nanoda_bin
+          echo "LEAN435=$GITHUB_WORKSPACE/lean435" >> "$GITHUB_ENV"
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh -o elan-init.sh
+          echo "a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53  elan-init.sh" | sha256sum -c -
+          sh elan-init.sh -y --no-modify-path --default-toolchain "$(cat $LAKE_DIR/lean-toolchain)"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: build (Mathlib from its published cache if it has this revision, else from source)
+        id: build
+        working-directory: ${{ env.LAKE_DIR }}
+        run: |
+          if lake exe cache get > $GITHUB_WORKSPACE/cache.log 2>&1; then echo "mathlib: published cache" | tee -a $GITHUB_STEP_SUMMARY
+          else echo "mathlib: NO cache for this revision, building from source" | tee -a $GITHUB_STEP_SUMMARY; tail -3 $GITHUB_WORKSPACE/cache.log; fi
+          /usr/bin/time -v -o $GITHUB_WORKSPACE/build.time lake build ${{ matrix.wfail }} ${{ matrix.targets }} > $GITHUB_WORKSPACE/build.log 2>&1 || { tail -30 $GITHUB_WORKSPACE/build.log; exit 1; }
+          grep -E "Elapsed|Maximum resident" $GITHUB_WORKSPACE/build.time | tee -a $GITHUB_STEP_SUMMARY
+          df -h / | tail -1 | tee -a $GITHUB_STEP_SUMMARY
+
+      # check.sh, unchanged, at its level full, with ONLY= choosing the proof stages. Stages not chosen print SKIP, so
+      # check.sh's own last line says INCOMPLETE; this step passes only if every chosen stage printed PASS and none FAIL.
+      - name: "1. the note's own check.sh, unchanged: proof stages"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.own }}
+        working-directory: cn/notes/${{ env.NOTE }}
+        run: |
+          s=0; ONLY='^(${{ matrix.stages }})(/|$)' /usr/bin/time -v -o $GITHUB_WORKSPACE/records-own/check.time bash check.sh full > $GITHUB_WORKSPACE/records-own/check-sh.log 2>&1 || s=$?
+          echo "check.sh exit $s" >> $GITHUB_WORKSPACE/records-own/check-sh.log
+          v=0; for st in $(echo "${{ matrix.stages }}" | tr '|' ' '); do
+            grep -qE "^PASS $st(/[^ ]*)? " $GITHUB_WORKSPACE/records-own/check-sh.log || { echo "stage $st: no PASS"; v=1; }; done
+          grep -qE '^FAIL ' $GITHUB_WORKSPACE/records-own/check-sh.log && v=1
+          { echo; echo "1. own check.sh (stages ${{ matrix.stages }}): $([ $v = 0 ] && echo PASS || echo FAIL)"; echo '```'
+            grep -E '^(PASS|FAIL|SKIP) |^    ' $GITHUB_WORKSPACE/records-own/check-sh.log | grep -v '(not chosen)' | head -40; echo '```'; } | tee -a $GITHUB_STEP_SUMMARY
+          exit $v
+
+      - name: "2. the note's own check.sh, unchanged: stage kernels (con-leche and nanoda, Lean 4.35.0 release)"
+        id: kernels
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.own }}
+        working-directory: cn/notes/${{ env.NOTE }}
+        run: |
+          s=0; ONLY='^(build|kernels)(/|$)' timeout 150m /usr/bin/time -v -o $GITHUB_WORKSPACE/records-kernels/kernels.time bash check.sh full > $GITHUB_WORKSPACE/records-kernels/check-sh.log 2>&1 || s=$?
+          echo "check.sh exit $s" >> $GITHUB_WORKSPACE/records-kernels/check-sh.log
+          if [ $s = 124 ]; then v=UNVERIFIABLE; why="ran past 150 min"
+          elif grep -qE '^FAIL kernels' $GITHUB_WORKSPACE/records-kernels/check-sh.log; then v=FAIL; why="a kernel refused, or a planted fault was accepted"
+          elif grep -qE '^PASS kernels' $GITHUB_WORKSPACE/records-kernels/check-sh.log; then v=PASS; why=""
+          else v=UNVERIFIABLE; why="no PASS or FAIL line for kernels"; fi
+          echo "$v $why" > $GITHUB_WORKSPACE/records-kernels/verdict.txt
+          { echo; echo "2. own check.sh kernels (con-leche + nanoda, reported together): $v $why"; echo '```'
+            grep -E '^(PASS|FAIL|SKIP) (build|kernels)|^    ' $GITHUB_WORKSPACE/records-kernels/check-sh.log | head -20; echo '```'; } | tee -a $GITHUB_STEP_SUMMARY
+          [ $v = PASS ]
+
+      # leanVM's KernelReplay targets an older Lean and does not build with v4.34.1 (run 51197290301). It is recorded,
+      # not fatal: without it a module leanchecker crashes on stays crashed_not_checked, so the verdict is UNVERIFIABLE.
+      - name: compile the fallback checker with the note's toolchain (recorded as unavailable if it does not build)
+        id: fallback
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          mkdir -p kr && cp KernelReplay.lean kr/ && cd kr   # elan's default toolchain is the note's (set at install)
+          lv=$(lean --version | head -1)
+          if LEAN_PATH= lean --root=. -c KernelReplay.c KernelReplay.lean > compile.log 2>&1 && leanc -O2 -o kernel-replay KernelReplay.c >> compile.log 2>&1; then
+            echo "fallback: available ($KR_REPO@$KR_COMMIT, built with $lv)" | tee fallback.txt; echo ok=1 >> "$GITHUB_OUTPUT"
+          else
+            { echo "fallback: unavailable ($KR_REPO@$KR_COMMIT does not build with $lv)"; echo; cat compile.log; } > fallback.txt
+            head -1 fallback.txt; echo ok=0 >> "$GITHUB_OUTPUT"
+          fi
+          for d in records-kit records-vcvio; do cp fallback.txt $GITHUB_WORKSPACE/$d/; done
+
+      - name: "3. recompute-kit lean-kernel-replay over the note's own modules"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.own }}
+        working-directory: ${{ env.LAKE_DIR }}
+        run: |
+          srcs=$(for s in ${{ matrix.kit_srcs }}; do [ -e "$s" ] && echo "$s"; done)
+          [ -n "$srcs" ] || { echo "none of ${{ matrix.kit_srcs }} exists: nothing replayed"; exit 2; }
+          export REPLAY_JOBS=$(nproc) REPLAY_BUDGET=1500 REPLAY_OUT=$GITHUB_WORKSPACE/records-kit
+          if [ "${{ steps.fallback.outputs.ok }}" = 1 ]; then export REPLAY_FALLBACK="$GITHUB_WORKSPACE/kr/kernel-replay replay \"\$LEAN_PATH\" {}"; fi
+          s=0; bash $GITHUB_WORKSPACE/kit/bin/lean-kernel-replay $srcs || s=$?
+          { echo; echo "3. recompute-kit lean-kernel-replay, note modules: exit $s"; echo '```'; cat $GITHUB_WORKSPACE/records-kit/summary.json; echo '```'
+            awk -F'\t' '$2!="replayed"{print "- " $1 ": " $2}' $GITHUB_WORKSPACE/records-kit/results.tsv; } | tee -a $GITHUB_STEP_SUMMARY
+          exit $s
+
+      # As in replay-watch.yml for lean-sphincs: only the VCVio modules this build compiled, at the manifest's revision.
+      - name: "4. recompute-kit lean-kernel-replay over the dependency layer (VCVio, as the note uses it)"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.vcvio }}
+        working-directory: ${{ env.LAKE_DIR }}
+        run: |
+          pin=$(python3 -c "import json; print([p['rev'] for p in json.load(open('lake-manifest.json'))['packages'] if p['name']=='VCVio'][0])")
+          have=$(git -C .lake/packages/VCVio rev-parse HEAD)
+          echo "VCVio pinned $pin, checked out $have" | tee -a $GITHUB_STEP_SUMMARY
+          [ "$pin" = "$have" ] || { echo "VCVio checkout is not the manifest's revision" | tee -a $GITHUB_STEP_SUMMARY; exit 2; }
+          lib=.lake/packages/VCVio/.lake/build/lib/lean
+          ( cd "$lib" && find . -name '*.olean' ! -name '*.private.olean' ! -name '*.server.olean' ) | sed 's#^\./##; s#\.olean$#.lean#' | LC_ALL=C sort > $GITHUB_WORKSPACE/vcvio-built.txt
+          : > $GITHUB_WORKSPACE/vcvio-srcs.txt
+          while read -r f; do [ -f ".lake/packages/VCVio/$f" ] && echo ".lake/packages/VCVio/$f" >> $GITHUB_WORKSPACE/vcvio-srcs.txt; done < $GITHUB_WORKSPACE/vcvio-built.txt
+          echo "VCVio modules built for the note: $(wc -l < $GITHUB_WORKSPACE/vcvio-built.txt); with a source file: $(wc -l < $GITHUB_WORKSPACE/vcvio-srcs.txt)" | tee -a $GITHUB_STEP_SUMMARY
+          [ -s $GITHUB_WORKSPACE/vcvio-srcs.txt ] || { echo "no VCVio modules found: nothing replayed" | tee -a $GITHUB_STEP_SUMMARY; exit 2; }
+          mapfile -t srcs < $GITHUB_WORKSPACE/vcvio-srcs.txt   # one invocation: the tool starts clean, so a split list would lose results
+          export REPLAY_JOBS=$(nproc) REPLAY_BUDGET=1500 REPLAY_OUT=$GITHUB_WORKSPACE/records-vcvio REPLAY_SRCROOT=.lake/packages/VCVio
+          if [ "${{ steps.fallback.outputs.ok }}" = 1 ]; then export REPLAY_FALLBACK="$GITHUB_WORKSPACE/kr/kernel-replay replay \"\$LEAN_PATH\" {}"; fi
+          s=0; bash $GITHUB_WORKSPACE/kit/bin/lean-kernel-replay "${srcs[@]}" || s=$?
+          cp $GITHUB_WORKSPACE/vcvio-built.txt $GITHUB_WORKSPACE/records-vcvio/; echo "$pin" > $GITHUB_WORKSPACE/records-vcvio/vcvio-rev.txt
+          { echo; echo "4. VCVio dependency layer at $pin: exit $s"; echo '```'; cat $GITHUB_WORKSPACE/records-vcvio/summary.json; echo '```'
+            awk -F'\t' '$2!="replayed"{print "- " $1 ": " $2}' $GITHUB_WORKSPACE/records-vcvio/results.tsv; } | tee -a $GITHUB_STEP_SUMMARY
+          exit $s
+
+      # The kit writes its own identity.txt and records its digest in summary.json, so the run's identity is kept beside
+      # it as run-identity.txt and never over it (Pavlo, WG 23 Dec: run 51197290301 overwrote it in all four kit archives).
+      - name: keep the records (each verdict apart)
+        if: always()
+        run: |
+          for d in records-own records-kernels records-kit records-vcvio; do mkdir -p $d; cp identity.txt $d/run-identity.txt 2>/dev/null || true; cp tools.sha256 build.time cache.log $d/ 2>/dev/null || true; done
+          tail -200 build.log > records-own/build-tail.log 2>/dev/null || true
+
+      - name: the kit's three digests still match its files, just before upload
+        if: always()
+        run: |
+          { bad=0
+          for d in records-kit records-vcvio; do
+            [ -f $d/summary.json ] || continue
+            for pair in targets:targets.txt results:results.tsv identity:identity.txt; do
+              k=${pair%%:*}; f=${pair#*:}
+              want=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2] + '_sha256', ''))" $d/summary.json $k)
+              [ -n "$want" ] || continue   # an early UNVERIFIABLE summary records no digests
+              have=$(sha256sum $d/$f 2>/dev/null | cut -c1-64)
+              if [ "$want" = "$have" ]; then echo "$d/$f matches summary.json"; else echo "$d/$f DOES NOT match summary.json ($have vs $want)"; bad=1; fi
+            done
+          done; exit $bad; } | tee -a $GITHUB_STEP_SUMMARY
+          exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() && matrix.own }}
+        with: { name: "crypto-notes-${{ matrix.note }}-own-${{ runner.arch }}-${{ github.run_id }}", path: records-own, retention-days: 90 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() && matrix.own }}
+        with: { name: "crypto-notes-${{ matrix.note }}-kernels-${{ runner.arch }}-${{ github.run_id }}", path: records-kernels, retention-days: 90 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() && matrix.own }}
+        with: { name: "crypto-notes-${{ matrix.note }}-kit-replay-${{ runner.arch }}-${{ github.run_id }}", path: records-kit, retention-days: 90 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() && matrix.vcvio }}
+        with: { name: "crypto-notes-${{ matrix.note }}-vcvio-${{ runner.arch }}-${{ github.run_id }}", path: records-vcvio, retention-days: 90 }

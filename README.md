@@ -54,6 +54,36 @@ What it does not establish: anything beyond EthLib's own check, run again on a s
 The independent from-source replays of `pq@246adf33` on other machines are in the
 [lean-proof-replays](https://huggingface.co/datasets/Vertice-Criativo/lean-proof-replays) dataset.
 
+## anthropics/crypto-notes: note 000011, and the VCVio revision note 000222 uses, weekly on x86_64 and arm64
+
+[anthropics/crypto-notes](https://github.com/anthropics/crypto-notes) has 223 notes; 17 of them carry a `SOUNDNESS.md`
+and a `check.sh`. `crypto-notes.yml` works at a pinned commit (`a9d52cd5`), every Wednesday, and keeps each verdict
+apart, never added together.
+
+**Note 000011** (Bitcoin upgrade: P-521 and SHRINCS), three verdicts:
+
+1. **The note's own `check.sh`, unchanged**, with `ONLY=` choosing its proof stages: build, audit, basis, lock, replay,
+   and the planted faults of `controls`.
+2. **The note's own `kernels` stage**: con-leche and nanoda, two kernels other than Lean's, shipped in the Lean 4.35.0
+   release (pinned by sha256), check the claims from scratch after their own planted faults. `check.sh` reports the two
+   kernels together, so this verdict does not say which kernel accepted what.
+3. **recompute-kit's `lean-kernel-replay`** over the note's own modules (Lean's kernel, negative control first).
+
+**VCVio at `98dc1089`, as note 000222 builds it**, one verdict: the VCVio modules that 000222's own `check.sh`
+`libraries()` step builds, replayed with `lean-kernel-replay`. lean-sphincs' VCVio (`f1e63c78`) is replayed above; the
+two revisions are two verdicts. 000222's own games are not checked: its `build.py` compiles them outside Lake, in 19
+worlds drawn from 12 other notes.
+
+This is our own independent run. crypto-notes takes no PRs or issues, and nothing here was reviewed upstream. The first
+manual pass on 000011 ([run 51197290301](https://github.com/trustless-ai/lean-replay-watch/actions/runs/51197290301))
+measured the cost: about 16 minutes on x86_64 and 10 on arm64. leanVM's fallback checker does not build with Lean
+4.34.1; each run records that, and without it a module `leanchecker` crashes on is UNVERIFIABLE, never a pass. Before
+upload, each run checks that the kit's records still match the digests its `summary.json` gives.
+
+What it does not establish: anything about the other 222 notes, 000222's own claims, or these at a commit other than
+the pinned one (drift pins say when crypto-notes moves), or that the notes' claims are the right ones. The notes' own
+`SOUNDNESS.md` files say what each claim rests on.
+
 ## Drift check (weekly, after the replay)
 
 `drift.yml` runs every Wednesday at 06:30 UTC, after the replay, with recompute-kit's `bin/recompute-drift` (pinned by

@@ -16,8 +16,8 @@ permissions: { contents: read }
 env:
   # The tool, pinned by commit and hash (trustless-ai/recompute-kit#112; move to recompute-kit main once merged).
   KIT_REPO: Echo-Merlini/recompute-kit
-  KIT_COMMIT: a4fc2f7bc4e3f3f4c94f35c777bc8415c485b9ae
-  KIT_TOOL_SHA256: 3a723e28df3264088b0889f6d0283bc35c13667b1af61b99808e4fc687155520
+  KIT_COMMIT: 9df7849edf087e929573f7af462427cd252566ca
+  KIT_TOOL_SHA256: 488579d2481309b44ec042cb63a34933c315b1555aa9694ea40a9f607b30d770
   KIT_FIXTURE_SHA256: e9f122e42827b375646dbf32f4558016b684871e00190d9c36b95cf1b6866f7c
   # Second checker for modules leanchecker crashes on (lean4#17082): leanVM's KernelReplay.lean (Apache-2.0), pinned.
   KR_REPO: leanEthereum/leanVM

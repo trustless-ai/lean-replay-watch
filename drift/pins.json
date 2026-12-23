@@ -35,7 +35,7 @@
     "kind": "git-ref",
     "repo": "https://github.com/Echo-Merlini/recompute-kit",
     "ref": "feat/lean-kernel-replay",
-    "expect": "a4fc2f7bc4e3f3f4c94f35c777bc8415c485b9ae",
+    "expect": "9df7849edf087e929573f7af462427cd252566ca",
     "why": "trustless-ai/recompute-kit#112 head; a new commit means replay-watch should move its pin"
   },
   {
@@ -76,5 +76,21 @@
     "regex": "\"url\": \"https://github.com/Verified-zkEVM/VCVio.git\",[^}]*?\"rev\": \"([0-9a-f]{40})\"",
     "expect": "f1e63c780de398fb62206dd5890f27e1ad64e0e6",
     "why": "the VCVio dependency-layer replay follows the manifest each week; this names the revision it last covered"
+  },
+  {
+    "name": "crypto-notes main is the commit crypto-notes.yml checks (a9d52cd5)",
+    "kind": "git-ref",
+    "repo": "https://github.com/anthropics/crypto-notes",
+    "ref": "main",
+    "expect": "a9d52cd52f439085d5bcb306a8c318cd258878e9",
+    "why": "crypto-notes.yml checks notes 000011 and 000222 at this commit; a new commit upstream means the notes or their checks may have changed and the pin should be reviewed"
+  },
+  {
+    "name": "crypto-notes note 000222 still builds against VCVio 98dc1089",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/anthropics/crypto-notes/main/notes/000222-security-games-against-vcvio/lakefile.toml",
+    "regex": "Verified-zkEVM/VCVio\"\\s*rev = \"([0-9a-f]{40})\"",
+    "expect": "98dc1089129086b776129c79d88c0c561b8d8d1a",
+    "why": "the VCVio dependency-layer verdict in crypto-notes.yml is for this revision; lean-sphincs' revision is watched separately"
   }
 ]
