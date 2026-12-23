@@ -110,11 +110,22 @@ jobs:
           { echo; echo "own check replay: exit $s"; echo '```'; tail -6 $GITHUB_WORKSPACE/records-own/replay.log; echo '```'; } >> $GITHUB_STEP_SUMMARY
           exit $s
 
-      - name: compile the fallback checker with the note's toolchain
+      - name: compile the fallback checker with the note's toolchain (recorded as unavailable if it does not build)
+        id: fallback
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          mkdir -p kr && cp KernelReplay.lean kr/ && cd kr
-          LEAN_PATH= lean --root=. -c KernelReplay.c KernelReplay.lean && leanc -O2 -o kernel-replay KernelReplay.c
+          # The pinned leanVM KernelReplay targets an older Lean; on v4.34.1 it fails (no BEq ConstantInfo, run 51197290301).
+          # A fallback that does not build is recorded, not fatal: without it, a module the primary checker cannot finish
+          # stays crashed_not_checked, so the kit's verdict is UNVERIFIABLE, never a pass.
+          mkdir -p kr records-kit && cp KernelReplay.lean kr/ && cd kr
+          if LEAN_PATH= lean --root=. -c KernelReplay.c KernelReplay.lean > compile.log 2>&1 && leanc -O2 -o kernel-replay KernelReplay.c >> compile.log 2>&1; then
+            echo "fallback: available ($KR_REPO@$KR_COMMIT, built with $(lean --version | head -1))" | tee ../records-kit/fallback.txt
+            echo ok=1 >> "$GITHUB_OUTPUT"
+          else
+            { echo "fallback: unavailable ($KR_REPO@$KR_COMMIT does not build with $(lean --version | head -1))"; echo; cat compile.log; } | tee ../records-kit/fallback.txt
+            echo ok=0 >> "$GITHUB_OUTPUT"
+            echo "fallback checker unavailable on this toolchain (see fallback.txt); replay runs without it" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: "2. recompute-kit lean-kernel-replay over the note's own modules"
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -122,9 +133,9 @@ jobs:
         run: |
           srcs=$(for s in Challenge.lean Solution.lean Spec Proof Witness; do [ -e "$s" ] && echo "$s"; done)
           s=0
-          REPLAY_JOBS=$(nproc) REPLAY_BUDGET=1500 REPLAY_OUT=$GITHUB_WORKSPACE/records-kit \
-          REPLAY_FALLBACK="$GITHUB_WORKSPACE/kr/kernel-replay replay \"\$LEAN_PATH\" {}" \
-            bash $GITHUB_WORKSPACE/kit/bin/lean-kernel-replay $srcs || s=$?
+          export REPLAY_JOBS=$(nproc) REPLAY_BUDGET=1500 REPLAY_OUT=$GITHUB_WORKSPACE/records-kit
+          if [ "${{ steps.fallback.outputs.ok }}" = 1 ]; then export REPLAY_FALLBACK="$GITHUB_WORKSPACE/kr/kernel-replay replay \"\$LEAN_PATH\" {}"; fi
+          bash $GITHUB_WORKSPACE/kit/bin/lean-kernel-replay $srcs || s=$?
           { echo; echo "recompute-kit lean-kernel-replay: exit $s"; echo '```'; cat $GITHUB_WORKSPACE/records-kit/summary.json; echo '```'
             awk -F'\t' '$2!="replayed"{print "- " $1 ": " $2}' $GITHUB_WORKSPACE/records-kit/results.tsv; } >> $GITHUB_STEP_SUMMARY
           exit $s
