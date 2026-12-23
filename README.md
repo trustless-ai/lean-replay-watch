@@ -54,20 +54,22 @@ What it does not establish: anything beyond EthLib's own check, run again on a s
 The independent from-source replays of `pq@246adf33` on other machines are in the
 [lean-proof-replays](https://huggingface.co/datasets/Vertice-Criativo/lean-proof-replays) dataset.
 
-## anthropics/crypto-notes: note 000011, and the VCVio revision note 000222 uses, weekly on x86_64 and arm64
+## anthropics/crypto-notes: notes 000011 and 000009, and the VCVio revision note 000222 uses, weekly on x86_64 and arm64
 
 [anthropics/crypto-notes](https://github.com/anthropics/crypto-notes) has 223 notes; 17 of them carry a `SOUNDNESS.md`
 and a `check.sh`. `crypto-notes.yml` works at a pinned commit (`a9d52cd5`), every Wednesday, and keeps each verdict
 apart, never added together.
 
-**Note 000011** (Bitcoin upgrade: P-521 and SHRINCS), three verdicts:
+**Notes 000011** (Bitcoin upgrade: P-521 and SHRINCS) **and 000009** (hash-based PPSS, secret sharing), three verdicts each:
 
 1. **The note's own `check.sh`, unchanged**, with `ONLY=` choosing its proof stages: build, audit, basis, lock, replay,
-   and the planted faults of `controls`.
+   and the planted faults of its controls stage.
 2. **The note's own `kernels` stage**: con-leche and nanoda, two kernels other than Lean's, shipped in the Lean 4.35.0
    release (pinned by sha256), check the claims from scratch after their own planted faults. `check.sh` reports the two
    kernels together, so this verdict does not say which kernel accepted what.
 3. **recompute-kit's `lean-kernel-replay`** over the note's own modules (Lean's kernel, negative control first).
+
+000009's own `kernels` stage runs with `--all`: every declaration of its loaded modules, not only its claims.
 
 **VCVio at `98dc1089`, as note 000222 builds it**, one verdict: the VCVio modules that 000222's own `check.sh`
 `libraries()` step builds, replayed with `lean-kernel-replay`. lean-sphincs' VCVio (`f1e63c78`) is replayed above; the
@@ -80,7 +82,7 @@ measured the cost: about 16 minutes on x86_64 and 10 on arm64. leanVM's fallback
 4.34.1; each run records that, and without it a module `leanchecker` crashes on is UNVERIFIABLE, never a pass. Before
 upload, each run checks that the kit's records still match the digests its `summary.json` gives.
 
-What it does not establish: anything about the other 222 notes, 000222's own claims, or these at a commit other than
+What it does not establish: anything about the other 221 notes, 000222's own claims, or these at a commit other than
 the pinned one (drift pins say when crypto-notes moves), or that the notes' claims are the right ones. The notes' own
 `SOUNDNESS.md` files say what each claim rests on.
 

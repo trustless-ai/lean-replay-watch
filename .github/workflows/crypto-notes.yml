@@ -3,19 +3,19 @@ name: crypto-notes
 # Weekly, on x86_64 and arm64: checked notes of anthropics/crypto-notes at a pinned commit, each with up to four verdicts
 # that are kept apart and never added together:
 #   1. the note's own check.sh, unchanged, with ONLY= choosing its proof stages: build, audit, basis, lock, replay,
-#      controls (planted faults the checks must refuse). 000011 only;
+#      controls (planted faults the checks must refuse). 000011 and 000009;
 #   2. the note's own check.sh stage kernels: con-leche and nanoda, the two kernels other than Lean's that ship in the
-#      Lean 4.35.0 release (pinned by sha256 below), check the claims from scratch after planted faults. 000011 only. Reported per
+#      Lean 4.35.0 release (pinned by sha256 below), check the claims from scratch after planted faults (000009 with --all). 000011 and 000009. Reported per
 #      architecture; check.sh reports both kernels together, so this record does not separate them;
 #   3. recompute-kit's bin/lean-kernel-replay over the note's own modules (Lean's kernel via leanchecker, negative
-#      control first, tri-state verdict). 000011 only;
+#      control first, tri-state verdict). 000011 and 000009;
 #   4. note 000222 only: the same tool over VCVio at the revision its lake-manifest.json pins (98dc1089), built as
 #      its check.sh libraries() builds it. 000222's own games are compiled outside Lake from 12 other notes and are not
 #      checked here; for 000222 this is the only verdict. lean-sphincs' VCVio (f1e63c78) is replayed by
 #      replay-watch.yml; the two revisions are two separate verdicts.
 # This is our own independent run: crypto-notes takes no PRs or issues, and nothing here was reviewed upstream.
-# Coverage: 1 of the 17 notes that carry a SOUNDNESS.md and a check.sh is checked (000011), plus the VCVio revision a
-# second one (000222) builds on (223 notes in the repo). The commit is pinned;
+# Coverage: 2 of the 17 notes that carry a SOUNDNESS.md and a check.sh are checked (000011, 000009), plus the VCVio
+# revision a third one (000222) builds on (223 notes in the repo). The commit is pinned;
 # drift.yml says when the note's checks change upstream. The first manual pass (run 51197290301) measured the cost.
 
 on:
@@ -46,7 +46,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        note: [000011-bitcoin-upgrade, 000222-security-games-against-vcvio]
+        note: [000011-bitcoin-upgrade, 000009-hash-based-ppss, 000222-security-games-against-vcvio]
         include:
           # lake: the folder with the note's lakefile. neighbours: other notes it builds against (its REQUIREMENTS.md).
           - note: 000011-bitcoin-upgrade
@@ -57,6 +57,16 @@ jobs:
             own: true
             stages: "build|audit|basis|lock|replay|controls/proofs"   # not controls/programs: C programs, no proof
             kit_srcs: "Challenge.lean Solution.lean Spec Proof Witness"
+            vcvio: false
+          # Hash-based PPSS (secret sharing): needs no other note (its REQUIREMENTS.md). Its kernels stage runs with --all.
+          - note: 000009-hash-based-ppss
+            lake: lean
+            neighbours: ""
+            targets: ""
+            wfail: "--wfail"   # as its check.sh build() builds
+            own: true
+            stages: "build|audit|basis|lock|replay|controls"
+            kit_srcs: "Challenge.lean Solution.lean OneRound OneRound.lean Witness"
             vcvio: false
           - note: 000222-security-games-against-vcvio
             lake: "."
