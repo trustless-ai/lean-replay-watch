@@ -72,6 +72,12 @@ jobs:
           [ "$n" -ge 1000 ] || { echo "the Mathlib cache gave no oleans: not compiling Mathlib from source"; exit 1; }
           /usr/bin/time -v -o $GITHUB_WORKSPACE/build.time bash -c 'source tests/lib/lake.sh && floatlib_lake build --wfail' > $GITHUB_WORKSPACE/build.log 2>&1 || { tail -20 $GITHUB_WORKSPACE/build.log; exit 1; }
           grep -E "Elapsed|Maximum resident" $GITHUB_WORKSPACE/build.time
+          # The default target leaves FloatLib's opt-in modules out (trial run 51897718289: 1,731 of 1,966 built).
+          # Both replays read every file under FloatLib/, so build exactly that list too.
+          { echo FloatLib; find FloatLib -name '*.lean' | sed -e 's/\.lean$//' -e 's|/|.|g'; } | LC_ALL=C sort > $GITHUB_WORKSPACE/modules.txt
+          echo "modules the replays read: $(wc -l < $GITHUB_WORKSPACE/modules.txt)" | tee -a $GITHUB_STEP_SUMMARY
+          /usr/bin/time -v -o $GITHUB_WORKSPACE/build-all.time bash -c 'source tests/lib/lake.sh && mapfile -t m < "$1" && floatlib_lake build "${m[@]}"' _ $GITHUB_WORKSPACE/modules.txt > $GITHUB_WORKSPACE/build-all.log 2>&1 || { tail -20 $GITHUB_WORKSPACE/build-all.log; exit 1; }
+          grep -E "Elapsed|Maximum resident" $GITHUB_WORKSPACE/build-all.time
 
       # FloatLib's own checker: one module per process, up to 6 GB each (its header), so 2 at a time on a 16 GB runner.
       - name: kernel replay with FloatLib's own tests/checks/kernel-replay.sh (unchanged)
