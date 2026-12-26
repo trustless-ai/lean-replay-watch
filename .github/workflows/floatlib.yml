@@ -1,0 +1,115 @@
+name: floatlib
+
+# Every week, build lean-dojo/FloatLib from source at its latest commit, on x86_64 and on arm64, and replay every
+# library module through Lean's kernel twice: with FloatLib's own tests/checks/kernel-replay.sh (unchanged), and with
+# recompute-kit's bin/lean-kernel-replay (negative control first). FloatLib's CI runs on x86_64 only and does not run
+# its kernel replay (verify.sh makes it opt-in). Two checkers, two verdicts, kept apart.
+
+on:
+  schedule:
+    - cron: "41 3 * * 3"   # Wednesdays 03:41 UTC, beside replay-watch
+  push: { branches: [weekly-floatlib-and-pins] }   # TRIAL ONLY: removed before merging to main
+  workflow_dispatch:
+    inputs:
+      ref: { description: "FloatLib ref to replay (default: main)", required: false, default: "main" }
+
+permissions: { contents: read }
+
+env:
+  # The tool, pinned by commit and hash (the same pins as replay-watch.yml).
+  KIT_REPO: Echo-Merlini/recompute-kit
+  KIT_COMMIT: 9df7849edf087e929573f7af462427cd252566ca
+  KIT_TOOL_SHA256: 488579d2481309b44ec042cb63a34933c315b1555aa9694ea40a9f607b30d770
+  KIT_FIXTURE_SHA256: e9f122e42827b375646dbf32f4558016b684871e00190d9c36b95cf1b6866f7c
+
+jobs:
+  floatlib:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 355
+    env:
+      # Absolute, as FloatLib's own CI sets it: tests/lib/lake.sh passes it to Lake as -KbuildDir.
+      FLOATLIB_BUILD_DIR: ${{ github.workspace }}/project/.lake/build
+    steps:
+      - name: free disk space
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost 2>/dev/null || true
+          sudo docker image prune -a -f > /dev/null 2>&1 || true
+          df -h / | tail -1 | tee -a $GITHUB_STEP_SUMMARY
+
+      - name: check out lean-dojo/FloatLib
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { repository: lean-dojo/FloatLib, ref: "${{ inputs.ref || 'main' }}", path: project }
+
+      - name: the tool and its fixture, each checked against its pinned hash
+        run: |
+          mkdir -p kit/bin kit/tools/lean-kernel-replay
+          base=https://raw.githubusercontent.com/$KIT_REPO/$KIT_COMMIT
+          curl -sSfL -o kit/bin/lean-kernel-replay $base/bin/lean-kernel-replay
+          curl -sSfL -o kit/tools/lean-kernel-replay/ReplayFixture.lean $base/tools/lean-kernel-replay/ReplayFixture.lean
+          printf '%s  %s\n' "$KIT_TOOL_SHA256" kit/bin/lean-kernel-replay "$KIT_FIXTURE_SHA256" kit/tools/lean-kernel-replay/ReplayFixture.lean | sha256sum -c -
+
+      - name: elan (pinned by tag and hash) + the project's toolchain
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh -o elan-init.sh
+          echo "a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53  elan-init.sh" | sha256sum -c -
+          sh elan-init.sh -y --no-modify-path --default-toolchain "$(cat project/lean-toolchain)"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: build the library from source (Mathlib from its published cache)
+        id: build
+        working-directory: project
+        run: |
+          echo "FloatLib $(git rev-parse HEAD)  arch $(uname -m)  cores $(nproc)  $(cat lean-toolchain)" | tee -a $GITHUB_STEP_SUMMARY
+          echo "kernel-replay.sh sha256 $(sha256sum tests/checks/kernel-replay.sh | cut -c1-64)" | tee -a $GITHUB_STEP_SUMMARY
+          source tests/lib/lake.sh
+          floatlib_lake exe cache get > $GITHUB_WORKSPACE/cache.log 2>&1 || { tail -5 $GITHUB_WORKSPACE/cache.log; exit 1; }
+          n=$(find .lake/packages -name '*.olean' | wc -l); echo "oleans after cache get: $n"
+          [ "$n" -ge 1000 ] || { echo "the Mathlib cache gave no oleans: not compiling Mathlib from source"; exit 1; }
+          /usr/bin/time -v -o $GITHUB_WORKSPACE/build.time bash -c 'source tests/lib/lake.sh && floatlib_lake build --wfail' > $GITHUB_WORKSPACE/build.log 2>&1 || { tail -20 $GITHUB_WORKSPACE/build.log; exit 1; }
+          grep -E "Elapsed|Maximum resident" $GITHUB_WORKSPACE/build.time
+
+      # FloatLib's own checker: one module per process, up to 6 GB each (its header), so 2 at a time on a 16 GB runner.
+      - name: kernel replay with FloatLib's own tests/checks/kernel-replay.sh (unchanged)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: project
+        run: |
+          mkdir -p $GITHUB_WORKSPACE/records-own
+          s=0; KERNEL_REPLAY_JOBS=2 bash tests/checks/kernel-replay.sh > $GITHUB_WORKSPACE/records-own/replay.log 2>&1 || s=$?
+          cp $GITHUB_WORKSPACE/build.time $GITHUB_WORKSPACE/records-own/ 2>/dev/null || true
+          git rev-parse HEAD > $GITHUB_WORKSPACE/records-own/commit.txt
+          git status --short | wc -l | sed 's/^/checkout status lines after: /' | tee -a $GITHUB_WORKSPACE/records-own/replay.log
+          { echo; echo "FloatLib's kernel-replay.sh: exit $s"; echo '```'; grep -E "^kernel replay|^FAILED" $GITHUB_WORKSPACE/records-own/replay.log | tail -8; echo '```'; } >> $GITHUB_STEP_SUMMARY
+          tail -3 $GITHUB_WORKSPACE/records-own/replay.log
+          exit $s
+
+      - name: kernel replay with recompute-kit's lean-kernel-replay
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: project
+        run: |
+          s=0
+          REPLAY_JOBS=2 REPLAY_BUDGET=1500 REPLAY_OUT=$GITHUB_WORKSPACE/records-kit \
+            bash $GITHUB_WORKSPACE/kit/bin/lean-kernel-replay FloatLib FloatLib.lean || s=$?
+          { echo; echo "recompute-kit lean-kernel-replay: exit $s"; echo '```'; cat $GITHUB_WORKSPACE/records-kit/summary.json; echo '```'
+            awk -F'\t' '$2!="replayed"{print "- " $1 ": " $2}' $GITHUB_WORKSPACE/records-kit/results.tsv; } >> $GITHUB_STEP_SUMMARY
+          exit $s
+
+      - name: keep FloatLib's own replay record
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: floatlib-own-${{ runner.arch }}-${{ github.run_id }}
+          path: records-own
+          retention-days: 90
+
+      - name: keep the kit's records
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: floatlib-kit-${{ runner.arch }}-${{ github.run_id }}
+          path: records-kit
+          retention-days: 90

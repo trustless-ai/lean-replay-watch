@@ -92,5 +92,21 @@
     "regex": "Verified-zkEVM/VCVio\"\\s*rev = \"([0-9a-f]{40})\"",
     "expect": "98dc1089129086b776129c79d88c0c561b8d8d1a",
     "why": "the VCVio dependency-layer verdict in crypto-notes.yml is for this revision; lean-sphincs' revision is watched separately"
+  },
+  {
+    "name": "FloatLib CI still runs on ubuntu-latest (x86_64) only",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/lean-dojo/FloatLib/main/.github/workflows/ci.yml",
+    "regex": "runs-on: (\\S+)",
+    "expect": "ubuntu-latest",
+    "why": "floatlib.yml exists because FloatLib's CI builds on x86_64 only and leaves its kernel replay opt-in; if CI gains arm64 or the replay, cross-check or retire our job"
+  },
+  {
+    "name": "leanVM formal/ still builds with Lean v4.36.0 (the version our Deucalion replays used)",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/leanEthereum/leanVM/main/formal/lean-toolchain",
+    "regex": "v(\\d+\\.\\d+\\.\\d+)",
+    "expect": "4.36.0",
+    "why": "leanVM 9c35d839 was replayed in full on x86_64 and aarch64 (Deucalion, Dec 2026); its check-all.sh needs more than a 16 GB runner, so it is watched here, not replayed weekly"
   }
 ]
