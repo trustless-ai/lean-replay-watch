@@ -8,7 +8,6 @@ name: floatlib
 on:
   schedule:
     - cron: "41 3 * * 3"   # Wednesdays 03:41 UTC, beside replay-watch
-  push: { branches: [weekly-floatlib-and-pins] }   # TRIAL ONLY: removed before merging to main
   workflow_dispatch:
     inputs:
       ref: { description: "FloatLib ref to replay (default: main)", required: false, default: "main" }

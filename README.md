@@ -54,6 +54,27 @@ What it does not establish: anything beyond EthLib's own check, run again on a s
 The independent from-source replays of `pq@246adf33` on other machines are in the
 [lean-proof-replays](https://huggingface.co/datasets/Vertice-Criativo/lean-proof-replays) dataset.
 
+## lean-dojo/FloatLib, weekly on x86_64 and arm64, two checkers
+
+[lean-dojo/FloatLib](https://github.com/lean-dojo/FloatLib) defines floating-point arithmetic in Lean and proves how it
+rounds. Its CI builds on x86_64 only and leaves its kernel replay opt-in. `floatlib.yml` runs every Wednesday at 03:41
+UTC: it builds `main` from source on both architectures (Mathlib from its published cache), then also builds every module
+under `FloatLib/`, since the default target leaves the opt-in modules out. Then it replays all of them twice, and keeps
+the two verdicts apart:
+
+1. **FloatLib's own `tests/checks/kernel-replay.sh`, unchanged** (2 processes at a time: one can need 6 GB).
+2. **recompute-kit's `lean-kernel-replay`** (negative control first, 1,800 s per module).
+
+The first full trial on `fdbbf094` ([run 51901489881](https://github.com/trustless-ai/lean-replay-watch/actions/runs/51901489881))
+passed both on both architectures: FloatLib's replay 1,966 modules and 69,303 constants; the kit verified-good, 1,966 of
+1,966, with its negative control rejected. About 2.5 hours per architecture. An earlier trial
+([run 51897718289](https://github.com/trustless-ai/lean-replay-watch/actions/runs/51897718289)) built only the default
+target: FloatLib's replay stopped at 1,731 of 1,966 and the kit refused ("not built"), so neither passed by mistake.
+
+What it does not establish: FloatLib's other checks (its tests, oracles, timed cases and opt-in exhaustive tier run on
+neither architecture here), or anything about real floating-point hardware. The from-source replays and real-CPU rows on
+other machines are in the [lean-proof-replays](https://huggingface.co/datasets/Vertice-Criativo/lean-proof-replays) dataset.
+
 ## anthropics/crypto-notes: notes 000011 and 000009, and the VCVio revision note 000222 uses, weekly on x86_64 and arm64
 
 [anthropics/crypto-notes](https://github.com/anthropics/crypto-notes) has 223 notes; 17 of them carry a `SOUNDNESS.md`
@@ -91,7 +112,7 @@ the pinned one (drift pins say when crypto-notes moves), or that the notes' clai
 `drift.yml` runs every Wednesday at 06:30 UTC, after the replay, with recompute-kit's `bin/recompute-drift` (pinned by
 commit and hash). It checks whether anything we cite or depend on has moved upstream, using the pins in `drift/pins.json`:
 the dataset revision EthLib's `SOUNDNESS.md` cites, leanVM's `KernelReplay.lean`, lean-sphincs' Lean version and elan
-installer pin, the `lean-kernel-replay` version this repo pins, whether EthLib still replays `pq` on x86-64 only (the reason the `ethlib-pq` job exists), and the FlashProve and Rattle commits our published
+installer pin, the `lean-kernel-replay` version this repo pins, whether EthLib still replays `pq` on x86-64 only (the reason the `ethlib-pq` job exists), whether FloatLib's CI is still x86-64 only (the reason `floatlib.yml` exists), leanVM's Lean version (its full check needs more than a 16 GB runner, so it is watched, not replayed weekly), and the FlashProve and Rattle commits our published
 re-checks describe. lean-sphincs `main` is not pinned there, because the replay above follows it.
 
 Each pin comes out UNCHANGED, CHANGED (both values shown) or UNREACHABLE. A CHANGED pin fails the run; an UNREACHABLE one
