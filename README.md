@@ -121,6 +121,8 @@ whether a change matters. It says that something moved, and what to look at.
 
 ## Records kept elsewhere
 
+Reports of the runs done by hand (rattle and AnTT, leanVM, EthLib, FloatLib, lean-sphincs, and findings such as leanchecker's stack and memory limits) are in [trustless-ai/independent-runs](https://github.com/trustless-ai/independent-runs), each dated and linked to its evidence. This repository stays the weekly job; it does not copy those reports.
+
 Planned, not running yet: Vértice Criativo copying the weekly records into the public dataset [Vertice-Criativo/lean-proof-replays](https://huggingface.co/datasets/Vertice-Criativo/lean-proof-replays), next to its from-source replays on other machines. No credential for that copy will live in this repository.
 
 License: CC0-1.0.
