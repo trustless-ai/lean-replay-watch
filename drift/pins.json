@@ -31,12 +31,11 @@
     "why": "replay-watch mirrors lean-sphincs' own elan pin"
   },
   {
-    "name": "lean-kernel-replay is still the reviewed version replay-watch pins",
-    "kind": "git-ref",
-    "repo": "https://github.com/Echo-Merlini/recompute-kit",
-    "ref": "feat/lean-kernel-replay",
-    "expect": "9df7849edf087e929573f7af462427cd252566ca",
-    "why": "trustless-ai/recompute-kit#112 head; a new commit means replay-watch should move its pin"
+    "name": "lean-kernel-replay on recompute-kit main is the file replay-watch pins",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/trustless-ai/recompute-kit/main/bin/lean-kernel-replay",
+    "expect_sha256": "77429c9f9c4e37a85184087283a68a273d5aa77032e2ef24f402689c0b1df15f",
+    "why": "replay-watch fetches it at recompute-kit 3d47a92 (merge of #112); a change on main means the pin may be out of date"
   },
   {
     "name": "FlashProve main is the release our re-check describes (0.20.0)",

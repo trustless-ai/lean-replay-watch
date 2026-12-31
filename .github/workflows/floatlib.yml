@@ -16,9 +16,9 @@ permissions: { contents: read }
 
 env:
   # The tool, pinned by commit and hash (the same pins as replay-watch.yml).
-  KIT_REPO: Echo-Merlini/recompute-kit
-  KIT_COMMIT: 9df7849edf087e929573f7af462427cd252566ca
-  KIT_TOOL_SHA256: 488579d2481309b44ec042cb63a34933c315b1555aa9694ea40a9f607b30d770
+  KIT_REPO: trustless-ai/recompute-kit
+  KIT_COMMIT: 3d47a927262242e0c93198bfb1a42578a6565e3f      # trustless-ai/recompute-kit main, merge of #112 (reviewed)
+  KIT_TOOL_SHA256: 77429c9f9c4e37a85184087283a68a273d5aa77032e2ef24f402689c0b1df15f
   KIT_FIXTURE_SHA256: e9f122e42827b375646dbf32f4558016b684871e00190d9c36b95cf1b6866f7c
 
 jobs:
