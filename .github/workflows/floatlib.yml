@@ -97,7 +97,9 @@ jobs:
         working-directory: project
         run: |
           s=0
-          REPLAY_JOBS=2 REPLAY_BUDGET=1500 REPLAY_OUT=$GITHUB_WORKSPACE/records-kit \
+          # 3000 s, not 1500: the root module FloatLib re-checks the whole library and took 1455 s on
+          # 26 Dec (x86) and over 1500 s alone on 30 Dec. Every other module stays far below (max 1219 s).
+          REPLAY_JOBS=2 REPLAY_BUDGET=3000 REPLAY_OUT=$GITHUB_WORKSPACE/records-kit \
             bash $GITHUB_WORKSPACE/kit/bin/lean-kernel-replay FloatLib FloatLib.lean || s=$?
           { echo; echo "recompute-kit lean-kernel-replay: exit $s"; echo '```'; cat $GITHUB_WORKSPACE/records-kit/summary.json; echo '```'
             awk -F'\t' '$2!="replayed"{print "- " $1 ": " $2}' $GITHUB_WORKSPACE/records-kit/results.tsv; } >> $GITHUB_STEP_SUMMARY
