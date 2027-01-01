@@ -1,0 +1,44 @@
+name: tools
+
+# Rebuild the pinned checker tools on a GitHub-hosted runner and check each binary against the hash we recorded
+# elsewhere (a second machine for the same recipe). Then check the kernels' behaviour on two tiny exports.
+# Runs when tools/ or this file changes, or by hand.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["tools/**", ".github/workflows/tools.yml"]
+
+permissions: { contents: read }
+
+defaults:
+  run: { shell: bash }
+
+env:
+  # elan at the commit the other workflows here use.
+  ELAN_COMMIT: 36ddaff586712bd1b667caf5ee2a55137eb5a89a
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: elan at the pinned commit (no default toolchain)
+        run: |
+          curl -sSfL -o elan-init.sh https://raw.githubusercontent.com/leanprover/elan/$ELAN_COMMIT/elan-init.sh
+          sha256sum elan-init.sh
+          sh elan-init.sh -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> $GITHUB_PATH
+
+      - name: lean4export v4.33.0 built with Lean 4.33.1, checked against its pinned hash
+        run: tools/lean4export.sh "$RUNNER_TEMP/lean4export" | tee -a $GITHUB_STEP_SUMMARY
+
+      - name: nanoda and con-leche from the official Lean v4.35.0 release, each checked against its pinned hash
+        run: tools/lean-release-kernels.sh "$RUNNER_TEMP/kernels" | tee -a $GITHUB_STEP_SUMMARY
+
+      - name: behaviour check on two tiny exports
+        run: |
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/tools/fixtures/check.sh" "$RUNNER_TEMP/kernels/lean-4.35.0-linux/bin" | tee -a $GITHUB_STEP_SUMMARY
